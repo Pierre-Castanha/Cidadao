@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cobrinha 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05060f; font-family: 'Outfit', sans-serif; }
+  #app { position: relative; width: 100vw; height: 100vh; }
+  canvas { display: block; touch-action: none; }
+
+  .hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; color: #eaf6ff; }
+  .hud-top { display: flex; justify-content: space-between; padding: 18px 22px; }
+  .stat { background: rgba(6, 14, 28, 0.55); border: 1px solid rgba(0, 240, 255, 0.25); border-radius: 12px; padding: 8px 16px; backdrop-filter: blur(6px); }
+  .stat-label { font-size: 0.6rem; letter-spacing: 2px; color: #6fe3ff; text-transform: uppercase; }
+  .stat-value { font-family: 'Orbitron', sans-serif; font-size: 1.3rem; font-weight: 700; color: #fff; text-shadow: 0 0 12px rgba(0, 240, 255, 0.6); }
+
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 18px; background: radial-gradient(ellipse at center, rgba(10,18,38,0.85), rgba(4,6,15,0.96)); z-index: 20; text-align: center; padding: 24px; }
+  .overlay.hidden { display: none; }
+  .title { font-family: 'Orbitron', sans-serif; font-weight: 900; font-size: clamp(2rem, 8vw, 3.4rem); color: #fff; letter-spacing: 2px; text-shadow: 0 0 24px rgba(74, 255, 189, 0.7), 0 0 60px rgba(0, 200, 255, 0.4); }
+  .title span { color: #4affbd; }
+  .subtitle { color: #9fb4ce; font-size: 0.95rem; max-width: 360px; line-height: 1.6; }
+  .final-score { font-family: 'Orbitron', sans-serif; font-size: 1.1rem; color: #6fe3ff; }
+  .btn { pointer-events: all; cursor: pointer; font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1rem; letter-spacing: 1px; color: #04141a; background: linear-gradient(135deg, #4affbd, #00c8ff); border: none; border-radius: 40px; padding: 14px 38px; box-shadow: 0 8px 28px rgba(0, 210, 255, 0.35); transition: transform 0.18s ease, box-shadow 0.18s ease; }
+  .btn:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 12px 34px rgba(0, 210, 255, 0.5); }
+  .hint { color: #5c7189; font-size: 0.75rem; letter-spacing: 0.5px; }
+
+  .dpad { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 6px; z-index: 15; opacity: 0.85; }
+  .dpad button { pointer-events: all; border: 1px solid rgba(0, 240, 255, 0.3); background: rgba(6, 14, 28, 0.6); backdrop-filter: blur(6px); border-radius: 14px; color: #6fe3ff; font-size: 1.4rem; display: flex; align-items: center; justify-content: center; }
+  .dpad button:active { background: rgba(0, 240, 255, 0.25); }
+  #dp-up { grid-column: 2; grid-row: 1; }
+  #dp-left { grid-column: 1; grid-row: 2; }
+  #dp-right { grid-column: 3; grid-row: 2; }
+  #dp-down { grid-column: 2; grid-row: 3; }
+
+  @media (min-width: 900px) { .dpad { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <div class="hud-top">
+      <div class="stat"><div class="stat-label">Pontos</div><div class="stat-value" id="score">0</div></div>
+      <div class="stat"><div class="stat-label">Recorde</div><div class="stat-value" id="highscore">0</div></div>
+    </div>
+  </div>
+
+  <div class="dpad">
+    <button id="dp-up">▲</button>
+    <button id="dp-left">◀</button>
+    <button id="dp-right">▶</button>
+    <button id="dp-down">▼</button>
+  </div>
+
+  <div class="overlay" id="startScreen">
+    <h1 class="title">COBRINHA <span>3D</span></h1>
+    <p class="subtitle">Use as setas ou WASD para mover. No celular, arraste o dedo na tela ou use as setas abaixo. Arraste com o mouse para girar a câmera.</p>
+    <button class="btn" id="startBtn">Jogar</button>
+    <p class="hint">ESPAÇO para pausar</p>
+  </div>
+
+  <div class="overlay hidden" id="gameOverScreen">
+    <h1 class="title">FIM DE <span>JOGO</span></h1>
+    <p class="final-score" id="finalScore">Pontuação: 0</p>
+    <button class="btn" id="restartBtn">Jogar Novamente</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ── Config ─────────────────────────────────────────────
+const GRID = 16;
+const CELL = 1;
+const START_STEP = 160;
+const MIN_STEP = 70;
+
+// ── Scene setup ────────────────────────────────────────
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x05060f, 0.045);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, GRID * 0.95, GRID * 0.9);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.prepend(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 10;
+controls.maxDistance = 28;
+controls.maxPolarAngle = Math.PI / 2.1;
+controls.enablePan = false;
+controls.target.set(0, 0, 0);
+
+// ── Lighting ───────────────────────────────────────────
+scene.add(new THREE.HemisphereLight(0x8fd8ff, 0x0a0a18, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(6, 14, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+scene.add(sun);
+scene.add(new THREE.PointLight(0x4affbd, 12, 20).translateX(-GRID/2).translateY(3).translateZ(-GRID/2));
+scene.add(new THREE.PointLight(0xff3ec8, 10, 20).translateX(GRID/2).translateY(3).translateZ(GRID/2));
+
+// ── Board ──────────────────────────────────────────────
+const half = (GRID - 1) / 2;
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(GRID, GRID),
+  new THREE.MeshStandardMaterial({ color: 0x080b18, roughness: 0.75, metalness: 0.2 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(GRID, GRID, 0x2ad9ff, 0x123047);
+grid.position.y = 0.01;
+scene.add(grid);
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x0d1830, emissive: 0x2ad9ff, emissiveIntensity: 0.5, roughness: 0.4 });
+[[0, -1], [0, 1], [1, 0], [-1, 0]].forEach(([dx, dz]) => {
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(dx ? 0.2 : GRID + 0.5, 0.6, dz ? 0.2 : GRID + 0.5), wallMat);
+  wall.position.set(dx * (GRID / 2 + 0.1), 0.25, dz * (GRID / 2 + 0.1));
+  scene.add(wall);
+});
+
+// ── Helpers ────────────────────────────────────────────
+const gridToWorld = (c) => new THREE.Vector3((c.x - half) * CELL, 0.5, (c.z - half) * CELL);
+const cellEquals = (a, b) => a.x === b.x && a.z === b.z;
+
+function makeSegment() {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.82, 0.82, 0.82),
+    new THREE.MeshStandardMaterial({ color: 0x4affbd, emissive: 0x1c6b52, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.3 })
+  );
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const foodGroup = new THREE.Group();
+const foodMesh = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(0.42, 1),
+  new THREE.MeshStandardMaterial({ color: 0xff3ec8, emissive: 0xff3ec8, emissiveIntensity: 1.1, roughness: 0.2 })
+);
+foodMesh.castShadow = true;
+const foodLight = new THREE.PointLight(0xff3ec8, 4, 6);
+foodGroup.add(foodMesh, foodLight);
+scene.add(foodGroup);
+
+// ── Game state ─────────────────────────────────────────
+let snake, meshes, direction, nextDirection, food, score, stepTime, alive, paused, accumulator;
+
+function colorSegments() {
+  meshes.forEach((m, i) => {
+    if (i === 0) { m.material.color.setHex(0xaef7ff); m.material.emissive.setHex(0x2ad9ff); m.material.emissiveIntensity = 0.9; }
+    else {
+      const t = Math.min(1, i / 14);
+      m.material.color.setHSL(0.42 - t * 0.15, 0.75, 0.5 - t * 0.15);
+      m.material.emissive.setHSL(0.42 - t * 0.15, 0.9, 0.25);
+      m.material.emissiveIntensity = 0.5;
+    }
+  });
+}
+
+function placeFood() {
+  let cell;
+  do {
+    cell = { x: Math.floor(Math.random() * GRID), z: Math.floor(Math.random() * GRID) };
+  } while (snake.some((s) => cellEquals(s, cell)));
+  food = cell;
+  foodGroup.position.copy(gridToWorld(food));
+}
+
+function resetGame() {
+  meshes?.forEach((m) => scene.remove(m));
+  snake = [{ x: 7, z: 8 }, { x: 6, z: 8 }, { x: 5, z: 8 }, { x: 4, z: 8 }];
+  meshes = snake.map((c) => { const m = makeSegment(); m.position.copy(gridToWorld(c)); return m; });
+  colorSegments();
+  direction = { x: 1, z: 0 };
+  nextDirection = { x: 1, z: 0 };
+  score = 0;
+  stepTime = START_STEP;
+  alive = true;
+  paused = false;
+  accumulator = 0;
+  document.getElementById('score').textContent = '0';
+  placeFood();
+}
+
+function gameOver() {
+  alive = false;
+  const hs = Math.max(score, Number(localStorage.getItem('cobra3d-highscore') || 0));
+  localStorage.setItem('cobra3d-highscore', hs);
+  document.getElementById('highscore').textContent = hs;
+  document.getElementById('finalScore').textContent = `Pontuação: ${score}`;
+  document.getElementById('gameOverScreen').classList.remove('hidden');
+}
+
+function step() {
+  direction = nextDirection;
+  const head = snake[0];
+  const newHead = { x: head.x + direction.x, z: head.z + direction.z };
+
+  if (newHead.x < 0 || newHead.x >= GRID || newHead.z < 0 || newHead.z >= GRID) return gameOver();
+  if (snake.some((s) => cellEquals(s, newHead))) return gameOver();
+
+  snake.unshift(newHead);
+  const grew = cellEquals(newHead, food);
+  const newMesh = makeSegment();
+  newMesh.position.copy(meshes[0].position);
+  meshes.unshift(newMesh);
+
+  if (grew) {
+    score += 10;
+    document.getElementById('score').textContent = score;
+    stepTime = Math.max(MIN_STEP, stepTime - 3);
+    placeFood();
+  } else {
+    snake.pop();
+    scene.remove(meshes.pop());
+  }
+  colorSegments();
+}
+
+// ── Input ────────────────────────────────────────────
+const KEYS = {
+  ArrowUp: { x: 0, z: -1 }, KeyW: { x: 0, z: -1 },
+  ArrowDown: { x: 0, z: 1 }, KeyS: { x: 0, z: 1 },
+  ArrowLeft: { x: -1, z: 0 }, KeyA: { x: -1, z: 0 },
+  ArrowRight: { x: 1, z: 0 }, KeyD: { x: 1, z: 0 },
+};
+
+function turn(dir) {
+  if (!alive || paused) return;
+  if (dir.x === -direction.x && dir.z === -direction.z && snake.length > 1) return;
+  nextDirection = dir;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { paused = !paused; return; }
+  const dir = KEYS[e.code];
+  if (!dir) return;
+  e.preventDefault();
+  turn(dir);
+});
+
+document.getElementById('dp-up').addEventListener('click', () => turn({ x: 0, z: -1 }));
+document.getElementById('dp-down').addEventListener('click', () => turn({ x: 0, z: 1 }));
+document.getElementById('dp-left').addEventListener('click', () => turn({ x: -1, z: 0 }));
+document.getElementById('dp-right').addEventListener('click', () => turn({ x: 1, z: 0 }));
+
+let touchStart = null;
+renderer.domElement.addEventListener('touchstart', (e) => { touchStart = e.changedTouches[0]; }, { passive: true });
+renderer.domElement.addEventListener('touchend', (e) => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.clientX;
+  const dy = e.changedTouches[0].clientY - touchStart.clientY;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  turn(Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dy) });
+}, { passive: true });
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  document.getElementById('startScreen').classList.add('hidden');
+  resetGame();
+});
+document.getElementById('restartBtn').addEventListener('click', () => {
+  document.getElementById('gameOverScreen').classList.add('hidden');
+  resetGame();
+});
+
+document.getElementById('highscore').textContent = localStorage.getItem('cobra3d-highscore') || '0';
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ── Render loop ────────────────────────────────────────
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const delta = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (alive && !paused && meshes) {
+    accumulator += delta * 1000;
+    while (accumulator >= stepTime) { step(); accumulator -= stepTime; if (!alive) break; }
+  }
+
+  if (meshes) {
+    const lerpF = 1 - Math.pow(0.0001, delta);
+    meshes.forEach((mesh, i) => mesh.position.lerp(gridToWorld(snake[i]), lerpF));
+    if (meshes.length > 1) {
+      const dir = meshes[0].position.clone().sub(meshes[1].position);
+      if (dir.lengthSq() > 0.0001) {
+        const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.normalize());
+        meshes[0].quaternion.slerp(targetQuat, lerpF);
+      }
+    }
+    foodMesh.rotation.y += delta * 1.6;
+    foodMesh.position.y = 0.5 + Math.sin(now * 0.004) * 0.15;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
